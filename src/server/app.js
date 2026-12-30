@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import { createClient } from '@supabase/supabase-js';
 import { AppError } from '../db/index.js';
 import {
   commitImport,
@@ -53,11 +54,22 @@ function validateUploadExtension(fileName) {
 export function createApp(salesDb, options = {}) {
   const app = express();
   const logFile = options.logFile || null;
-  const allowTunnelHost = Boolean(options.allowTunnelHost);
+  const deployedMode = Boolean(
+    options.deployedMode ??
+    (process.env.VERCEL === '1' || process.env.DEPLOYED_MODE === 'true')
+  );
+  const allowTunnelHost = Boolean(options.allowTunnelHost || deployedMode);
+  const disableImport = Boolean(options.disableImport ?? deployedMode);
+
+  const supabaseUrl = options.supabaseUrl || process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const supabaseAnonKey = options.supabaseAnonKey || process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
+  const supabase = deployedMode && supabaseUrl && supabaseAnonKey
+    ? createClient(supabaseUrl, supabaseAnonKey, { auth: { persistSession: false } })
+    : null;
 
   app.disable('x-powered-by');
 
-  // Host header guard: localhost / 127.0.0.1 only unless tunnel mode is explicitly enabled
+  // Host header guard: localhost / 127.0.0.1 only in local mode
   app.use((req, res, next) => {
     if (!allowTunnelHost && !isAllowedHost(req.headers.host)) {
       return res.status(403).json({
@@ -79,128 +91,198 @@ export function createApp(salesDb, options = {}) {
     next();
   });
 
-  // Raw body for file uploads on /api/import/* (20 MB limit)
-  app.use('/api/import/preview', express.raw({ type: ['application/octet-stream', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'text/csv'], limit: '20mb' }));
-  app.use('/api/import/commit', express.raw({ type: ['application/octet-stream', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'text/csv'], limit: '20mb' }));
-  app.use(express.json({ limit: '20mb' }));
+  const bodyLimit = deployedMode ? '4mb' : '20mb';
+  if (!disableImport) {
+    app.use('/api/import/preview', express.raw({ type: ['application/octet-stream', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'text/csv'], limit: bodyLimit }));
+    app.use('/api/import/commit', express.raw({ type: ['application/octet-stream', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'text/csv'], limit: bodyLimit }));
+  }
+  app.use(express.json({ limit: bodyLimit }));
 
   const asyncHandler = (fn) => (req, res, next) => {
     Promise.resolve(fn(req, res, next)).catch(next);
   };
 
-  // Search & company drawer
-  app.get('/api/search', (req, res) => {
+  // Public health endpoint
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, mode: deployedMode ? 'deployed' : 'local' });
+  });
+
+  // Auth middleware for deployed mode (Supabase JWT + user_profiles role)
+  const requireAuth = asyncHandler(async (req, res, next) => {
+    if (!deployedMode) {
+      req.user = { id: 'local', email: 'local@device', display_name: 'Local Admin', role: 'admin' };
+      return next();
+    }
+    if (!supabase) {
+      throw new AppError(500, 'AUTH_NOT_CONFIGURED', 'Supabase auth environment variables are missing');
+    }
+    const authHeader = String(req.headers.authorization || '');
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) {
+      throw new AppError(401, 'UNAUTHORIZED', 'Sign in required', 'authorization');
+    }
+
+    const { data, error } = await supabase.auth.getUser(token);
+    if (error || !data?.user) {
+      throw new AppError(401, 'INVALID_TOKEN', 'Session expired or invalid. Please sign in again.', 'authorization');
+    }
+
+    const profile = typeof salesDb.getUserProfile === 'function'
+      ? await salesDb.getUserProfile(data.user.id)
+      : null;
+
+    req.user = {
+      id: data.user.id,
+      email: data.user.email,
+      display_name: profile?.display_name || data.user.user_metadata?.display_name || data.user.email.split('@')[0],
+      role: profile?.role === 'admin' ? 'admin' : 'member'
+    };
+    next();
+  });
+
+  const requireAdmin = (req, _res, next) => {
+    if (req.user?.role !== 'admin') {
+      return next(new AppError(403, 'FORBIDDEN', 'Admin access is required for this action'));
+    }
+    next();
+  };
+
+  const requireImportEnabled = (_req, _res, next) => {
+    if (disableImport) {
+      return next(new AppError(403, 'IMPORT_DISABLED', 'Workbook import and rollback are disabled in the deployed web app'));
+    }
+    next();
+  };
+
+  // Current session & role
+  app.get('/api/me', requireAuth, (req, res) => {
+    res.json({
+      mode: deployedMode ? 'deployed' : 'local',
+      importEnabled: !disableImport,
+      user: req.user
+    });
+  });
+
+  // All data endpoints require authentication in deployed mode
+  app.use('/api', requireAuth);
+
+  // Read routes (admin + member)
+  app.get('/api/search', asyncHandler(async (req, res) => {
     const { q = '', limit = 25, offset = 0 } = req.query;
-    res.json(salesDb.searchCompanies({ q, limit, offset }));
-  });
+    res.json(await salesDb.searchCompanies({ q, limit, offset }));
+  }));
 
-  app.get('/api/companies/:id', (req, res) => {
-    res.json(salesDb.getCompanyDrawer(req.params.id));
-  });
+  app.get('/api/companies/:id', asyncHandler(async (req, res) => {
+    res.json(await salesDb.getCompanyDrawer(req.params.id));
+  }));
 
-  // Directory & contacts
-  app.get('/api/contacts', (req, res) => {
-    res.json(salesDb.listContacts(req.query));
-  });
+  app.get('/api/contacts', asyncHandler(async (req, res) => {
+    res.json(await salesDb.listContacts(req.query));
+  }));
 
-  app.post('/api/contacts', (req, res) => {
-    const created = salesDb.createContact(req.body || {});
+  app.get('/api/contacts/:id', asyncHandler(async (req, res) => {
+    res.json(await salesDb.getContact(req.params.id));
+  }));
+
+  app.get('/api/kpis', asyncHandler(async (_req, res) => {
+    res.json(await salesDb.getKpis());
+  }));
+
+  app.get('/api/lookups', asyncHandler(async (_req, res) => {
+    res.json(await salesDb.getLookups());
+  }));
+
+  // Interaction logging: BOTH admin and member can log calls / update timestamp
+  app.post('/api/contacts/:id/interactions', asyncHandler(async (req, res) => {
+    const body = { ...(req.body || {}) };
+    if (deployedMode) {
+      // Attribute timestamp updates to the signed-in user
+      body.handled_by = req.user.display_name || body.handled_by;
+    }
+    res.status(201).json(await salesDb.logInteraction(req.params.id, body));
+  }));
+
+  // Admin-only mutation routes
+  app.post('/api/contacts', requireAdmin, asyncHandler(async (req, res) => {
+    const created = await salesDb.createContact(req.body || {});
     res.status(201).json(created);
-  });
+  }));
 
-  app.get('/api/contacts/:id', (req, res) => {
-    res.json(salesDb.getContact(req.params.id));
-  });
+  app.patch('/api/contacts/:id', requireAdmin, asyncHandler(async (req, res) => {
+    res.json(await salesDb.updateContact(req.params.id, req.body || {}));
+  }));
 
-  app.patch('/api/contacts/:id', (req, res) => {
-    res.json(salesDb.updateContact(req.params.id, req.body || {}));
-  });
+  app.delete('/api/contacts/:id', requireAdmin, asyncHandler(async (req, res) => {
+    res.json(await salesDb.deleteContact(req.params.id));
+  }));
 
-  app.delete('/api/contacts/:id', (req, res) => {
-    res.json(salesDb.deleteContact(req.params.id));
-  });
-
-  // Phones
-  app.post('/api/contacts/:id/phones', (req, res) => {
+  app.post('/api/contacts/:id/phones', requireAdmin, asyncHandler(async (req, res) => {
     const phone = req.body?.phone_number ?? req.body?.phone ?? '';
-    res.status(201).json(salesDb.addPhone(req.params.id, phone));
-  });
+    res.status(201).json(await salesDb.addPhone(req.params.id, phone));
+  }));
 
-  app.patch('/api/phones/:id', (req, res) => {
-    res.json(salesDb.updatePhone(req.params.id, req.body || {}));
-  });
+  app.patch('/api/phones/:id', requireAdmin, asyncHandler(async (req, res) => {
+    res.json(await salesDb.updatePhone(req.params.id, req.body || {}));
+  }));
 
-  app.delete('/api/phones/:id', (req, res) => {
-    res.json(salesDb.deletePhone(req.params.id));
-  });
+  app.delete('/api/phones/:id', requireAdmin, asyncHandler(async (req, res) => {
+    res.json(await salesDb.deletePhone(req.params.id));
+  }));
 
-  // Interactions
-  app.post('/api/contacts/:id/interactions', (req, res) => {
-    res.status(201).json(salesDb.logInteraction(req.params.id, req.body || {}));
-  });
+  app.delete('/api/interactions/:id', requireAdmin, asyncHandler(async (req, res) => {
+    res.json(await salesDb.deleteInteraction(req.params.id));
+  }));
 
-  app.delete('/api/interactions/:id', (req, res) => {
-    res.json(salesDb.deleteInteraction(req.params.id));
-  });
+  app.post('/api/contacts/:id/notes', requireAdmin, asyncHandler(async (req, res) => {
+    const body = { ...(req.body || {}) };
+    if (deployedMode && !body.created_by) body.created_by = req.user.display_name;
+    res.status(201).json(await salesDb.addNote(req.params.id, body));
+  }));
 
-  // Notes
-  app.post('/api/contacts/:id/notes', (req, res) => {
-    res.status(201).json(salesDb.addNote(req.params.id, req.body || {}));
-  });
+  app.patch('/api/notes/:id', requireAdmin, asyncHandler(async (req, res) => {
+    res.json(await salesDb.updateNote(req.params.id, req.body || {}));
+  }));
 
-  app.patch('/api/notes/:id', (req, res) => {
-    res.json(salesDb.updateNote(req.params.id, req.body || {}));
-  });
-
-  // KPIs & lookups
-  app.get('/api/kpis', (_req, res) => {
-    res.json(salesDb.getKpis());
-  });
-
-  app.get('/api/lookups', (_req, res) => {
-    res.json(salesDb.getLookups());
-  });
-
-  // Import & rollback
-  app.post('/api/import/preview', asyncHandler(async (req, res) => {
+  // Import & rollback (disabled on deployed web app)
+  app.post('/api/import/preview', requireImportEnabled, requireAdmin, asyncHandler(async (req, res) => {
     const { buffer, fileName, csvSheetName } = parseImportPayload(req);
     validateUploadExtension(fileName);
     const report = await previewImport(salesDb, buffer, { fileName, csvSheetName });
     res.json(report);
   }));
 
-  app.post('/api/import/commit', asyncHandler(async (req, res) => {
+  app.post('/api/import/commit', requireImportEnabled, requireAdmin, asyncHandler(async (req, res) => {
     const { buffer, fileName, csvSheetName, fillBlanksOnly } = parseImportPayload(req);
     validateUploadExtension(fileName);
     const result = await commitImport(salesDb, buffer, { fileName, csvSheetName, fillBlanksOnly });
     res.status(201).json(result);
   }));
 
-  app.get('/api/import/batches', (_req, res) => {
-    res.json({ batches: salesDb.listImportBatches() });
-  });
+  app.get('/api/import/batches', requireImportEnabled, requireAdmin, asyncHandler(async (_req, res) => {
+    res.json({ batches: await salesDb.listImportBatches() });
+  }));
 
-  app.post('/api/import/:batchId/rollback', (req, res) => {
-    res.json(rollbackBatch(salesDb, req.params.batchId));
-  });
+  app.post('/api/import/:batchId/rollback', requireImportEnabled, requireAdmin, asyncHandler(async (req, res) => {
+    res.json(await rollbackBatch(salesDb, req.params.batchId));
+  }));
 
-  // Exports
-  app.get('/api/export/workbook', asyncHandler(async (_req, res) => {
+  // Exports (admin only)
+  app.get('/api/export/workbook', requireAdmin, asyncHandler(async (_req, res) => {
     const buffer = await exportWorkbookBuffer(salesDb);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', 'attachment; filename="Sales_Database_Export.xlsx"');
     res.send(buffer);
   }));
 
-  app.get('/api/export/directory.csv', (req, res) => {
-    const csv = exportDirectoryCsv(salesDb, req.query);
+  app.get('/api/export/directory.csv', requireAdmin, asyncHandler(async (req, res) => {
+    const csv = await exportDirectoryCsv(salesDb, req.query);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="Sales_Directory_Export.csv"');
     res.send(csv);
-  });
+  }));
 
-  // Static frontend (cache hashed Vite assets aggressively for fast tunnel loads)
-  if (fs.existsSync(PUBLIC_DIR)) {
+  // Static frontend (only for local Express server; Vercel serves public/ directly)
+  if (!process.env.VERCEL && fs.existsSync(PUBLIC_DIR)) {
     app.use('/assets', express.static(path.join(PUBLIC_DIR, 'assets'), {
       maxAge: '365d',
       immutable: true
@@ -217,7 +299,7 @@ export function createApp(salesDb, options = {}) {
     }
     if (err.type === 'entity.too.large') {
       return res.status(400).json({
-        error: { code: 'FILE_TOO_LARGE', message: 'Upload exceeds the 20 MB limit', field: 'file' }
+        error: { code: 'FILE_TOO_LARGE', message: `Upload exceeds the ${bodyLimit} limit`, field: 'file' }
       });
     }
     if (logFile) {

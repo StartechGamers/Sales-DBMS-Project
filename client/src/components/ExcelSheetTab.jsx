@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, X, ExternalLink, Table2 } from 'lucide-react';
+import { ExternalLink, Plus, X } from 'lucide-react';
 import { apiClient } from '../api/client.js';
 import { BOOKING_STATUSES } from '../utils/format.js';
 import { StatusBadge } from './StatusBadge.jsx';
@@ -9,6 +9,7 @@ export function ExcelSheetTab({
   onSelectSheet,
   lookups,
   refreshToken,
+  isAdmin = true,
   onOpenCompany,
   onDataChanged,
   showToast
@@ -17,7 +18,7 @@ export function ExcelSheetTab({
   const [total, setTotal] = useState(0);
   const [showInsert, setShowInsert] = useState(false);
   const [insertError, setInsertError] = useState('');
-  const [editingCell, setEditingCell] = useState(null); // { id, field, value }
+  const [editingCell, setEditingCell] = useState(null);
   const [newRow, setNewRow] = useState({
     company_name: '',
     full_name: '',
@@ -105,6 +106,9 @@ export function ExcelSheetTab({
   }
 
   function renderEditableCell(row, field) {
+    if (!isAdmin) {
+      return <td>{row[field] || ''}</td>;
+    }
     const isEditing = editingCell && editingCell.id === row.id && editingCell.field === field;
     const display = row[field] || '';
     if (isEditing) {
@@ -136,7 +140,28 @@ export function ExcelSheetTab({
   }
 
   return (
-    <div className="excel-shell anim-tab" data-tour="excel">
+    <div data-tour="excel">
+      <header className="page-header">
+        <div>
+          <h1 className="page-title">Excel Sheet</h1>
+          <p className="page-subtitle">
+            {total.toLocaleString()} rows in {activeSheet || 'all workbook tabs'}.
+            {isAdmin ? ' Double-click any editable cell to update.' : ' Read-only view.'}
+          </p>
+        </div>
+        {isAdmin && (
+          <div className="page-actions">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setShowInsert((v) => !v)}
+            >
+              {showInsert ? <><X size={14} /> Close</> : <><Plus size={14} /> Insert row</>}
+            </button>
+          </div>
+        )}
+      </header>
+
       <div className="excel-toolbar">
         <div className="sheet-tabs" role="tablist" aria-label="Workbook sheet tabs">
           {sheetTabs.map((sheet) => (
@@ -151,15 +176,6 @@ export function ExcelSheetTab({
               {sheet || 'All tabs'}
             </button>
           ))}
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span className="muted" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <Table2 size={14} strokeWidth={2} /> {total} rows · double-click cell to edit
-          </span>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowInsert((v) => !v)}>
-            {showInsert ? <><X size={14} /> Close</> : <><Plus size={14} /> Insert row</>}
-          </button>
         </div>
       </div>
 
@@ -179,7 +195,7 @@ export function ExcelSheetTab({
               onChange={(e) => setNewRow({ ...newRow, full_name: e.target.value })}
             />
             <input
-              placeholder="Contact no. (e.g. 9845011223)"
+              placeholder="Contact no."
               value={newRow.phone}
               onChange={(e) => setNewRow({ ...newRow, phone: e.target.value })}
             />
@@ -208,7 +224,9 @@ export function ExcelSheetTab({
               value={newRow.booking_status}
               onChange={(e) => setNewRow({ ...newRow, booking_status: e.target.value })}
             >
-              {BOOKING_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+              {BOOKING_STATUSES.map((s) => (
+                <option key={s.value} value={s.value}>{s.label}</option>
+              ))}
             </select>
             <input
               placeholder="Sheet (Sales/Sarah/...)"
@@ -216,15 +234,17 @@ export function ExcelSheetTab({
               onChange={(e) => setNewRow({ ...newRow, source_sheet: e.target.value })}
             />
             <input
-              placeholder="Quick status / Column1"
+              placeholder="Quick status"
               value={newRow.quick_status}
               onChange={(e) => setNewRow({ ...newRow, quick_status: e.target.value })}
             />
           </div>
-          {insertError && <div className="form-error" style={{ marginTop: 8 }}>{insertError}</div>}
-          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+          {insertError && <div className="form-error" style={{ marginTop: 10 }}>{insertError}</div>}
+          <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
             <button type="submit" className="btn btn-primary btn-sm">Save row</button>
-            <button type="button" className="btn btn-link btn-sm" onClick={() => setShowInsert(false)}>Cancel</button>
+            <button type="button" className="btn btn-link btn-sm" onClick={() => setShowInsert(false)}>
+              Cancel
+            </button>
           </div>
         </form>
       )}
@@ -243,18 +263,20 @@ export function ExcelSheetTab({
               <th scope="col">Address</th>
               <th scope="col">City</th>
               <th scope="col">Updated By</th>
-              <th scope="col">A/C maneger</th>
+              <th scope="col">A/C manager</th>
               <th scope="col">Status</th>
               <th scope="col" className="num">Calls</th>
-              <th scope="col">Column1 (Quick status)</th>
+              <th scope="col">Quick status</th>
               <th scope="col">Sheet</th>
-              <th scope="col">Drawer</th>
+              <th scope="col">Details</th>
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={16} className="muted">No rows in this sheet yet. Click "+ Insert row" or upload a workbook.</td>
+                <td colSpan={16} className="muted" style={{ padding: '20px 12px' }}>
+                  No rows in this sheet yet. Click Insert row or upload a workbook.
+                </td>
               </tr>
             ) : rows.map((row, idx) => {
               const phones = (row.phones || []).map((p) => p.phone_number).join('/');
@@ -262,10 +284,10 @@ export function ExcelSheetTab({
               return (
                 <tr key={row.id}>
                   <td className="col-rownum">{idx + 1}</td>
-                  <td>{row.legacy_sl_no || row.id}</td>
+                  <td className="mono">{row.legacy_sl_no || row.id}</td>
                   <td className="sticky-col" title={row.company_name}>{row.company_name}</td>
                   {renderEditableCell(row, 'full_name')}
-                  <td>{phones}</td>
+                  <td className="num">{phones}</td>
                   {renderEditableCell(row, 'designation')}
                   {renderEditableCell(row, 'email')}
                   <td title={addr}>{addr}</td>
@@ -283,7 +305,7 @@ export function ExcelSheetTab({
                       onClick={() => onOpenCompany(row.company_id)}
                       title="Open company drawer"
                     >
-                      <ExternalLink size={13} /> Open
+                      <ExternalLink size={13} aria-hidden="true" /> Open
                     </button>
                   </td>
                 </tr>

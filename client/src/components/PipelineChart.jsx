@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 
 const SEGMENTS = [
-  { key: 'booked', label: 'Booked', color: '#16A34A' },
-  { key: 'open_inquiries', label: 'Open inquiries', color: '#1B6E86' },
-  { key: 'follow_ups', label: 'Follow-ups', color: '#D99A00' },
-  { key: 'lost', label: 'Lost', color: '#8D6E63' }
+  { key: 'booked', label: 'Booked', color: '#1e7b4f' },
+  { key: 'open_inquiries', label: 'Open inquiries', color: '#1b6c80' },
+  { key: 'follow_ups', label: 'Follow-ups', color: '#a86f0c' },
+  { key: 'lost', label: 'Lost', color: '#7a8186' }
 ];
 
 export function PipelineChart({ kpis, onSelectSegment }) {
@@ -12,10 +12,11 @@ export function PipelineChart({ kpis, onSelectSegment }) {
 
   if (!kpis) return null;
 
-  const total = Math.max(kpis.total_contacts || 0, 1);
-  const bookedRate = Math.round(((kpis.booked || 0) / total) * 100);
+  const totalRaw = SEGMENTS.reduce((sum, seg) => sum + (kpis[seg.key] || 0), 0);
+  const total = Math.max(totalRaw, 1);
+  const bookedRate = totalRaw > 0 ? Math.round(((kpis.booked || 0) / total) * 100) : 0;
 
-  const radius = 56;
+  const radius = 64;
   const circumference = 2 * Math.PI * radius;
   let offsetAcc = 0;
 
@@ -25,7 +26,8 @@ export function PipelineChart({ kpis, onSelectSegment }) {
     const length = fraction * circumference;
     const dashOffset = -offsetAcc;
     offsetAcc += length;
-    return { ...seg, value, fraction, length, dashOffset };
+    const pct = totalRaw > 0 ? Math.round(fraction * 100) : 0;
+    return { ...seg, value, pct, length, dashOffset };
   });
 
   const activeSeg = hovered ? arcs.find((a) => a.key === hovered) : null;
@@ -33,29 +35,29 @@ export function PipelineChart({ kpis, onSelectSegment }) {
   return (
     <div className="chart-wrap">
       <div className="donut-box">
-        <svg viewBox="0 0 148 148" className="donut-svg" role="img" aria-label="Pipeline status distribution chart">
+        <svg viewBox="0 0 164 164" className="donut-svg" role="img" aria-label="Pipeline status distribution">
           <circle
-            cx="74"
-            cy="74"
+            cx="82"
+            cy="82"
             r={radius}
             fill="none"
-            stroke="#E2ECEA"
-            strokeWidth="16"
+            stroke="#edf1f2"
+            strokeWidth="10"
           />
           {arcs.map((arc) => (
             arc.value > 0 && (
               <circle
                 key={arc.key}
-                cx="74"
-                cy="74"
+                cx="82"
+                cy="82"
                 r={radius}
                 fill="none"
                 stroke={arc.color}
-                strokeWidth={hovered === arc.key ? 19 : 16}
+                strokeWidth={hovered === arc.key ? 13 : 10}
                 strokeDasharray={`${arc.length} ${circumference}`}
                 strokeDashoffset={arc.dashOffset}
                 strokeLinecap="butt"
-                transform="rotate(-90 74 74)"
+                transform="rotate(-90 82 82)"
                 className="donut-arc"
                 onMouseEnter={() => setHovered(arc.key)}
                 onMouseLeave={() => setHovered(null)}
@@ -65,12 +67,17 @@ export function PipelineChart({ kpis, onSelectSegment }) {
           ))}
         </svg>
         <div className="donut-center">
-          <span className="donut-num">{activeSeg ? activeSeg.value : `${bookedRate}%`}</span>
+          <span className="donut-num">{activeSeg ? activeSeg.value.toLocaleString() : `${bookedRate}%`}</span>
           <span className="donut-cap">{activeSeg ? activeSeg.label : 'Booked rate'}</span>
         </div>
       </div>
 
-      <div className="chart-legend">
+      <div className="legend-table">
+        <div className="legend-header">
+          <span>Status</span>
+          <span style={{ textAlign: 'right' }}>Count</span>
+          <span style={{ textAlign: 'right' }}>Share</span>
+        </div>
         {arcs.map((arc) => (
           <button
             key={arc.key}
@@ -80,9 +87,12 @@ export function PipelineChart({ kpis, onSelectSegment }) {
             onMouseLeave={() => setHovered(null)}
             onClick={() => onSelectSegment(arc.key)}
           >
-            <span className="legend-dot" style={{ background: arc.color }} aria-hidden="true" />
-            <span className="legend-label">{arc.label}</span>
-            <span className="legend-val">{arc.value}</span>
+            <span className="legend-name-cell">
+              <span className="legend-dot" style={{ background: arc.color }} aria-hidden="true" />
+              <span>{arc.label}</span>
+            </span>
+            <span className="legend-val">{arc.value.toLocaleString()}</span>
+            <span className="legend-pct">{arc.pct}%</span>
           </button>
         ))}
       </div>

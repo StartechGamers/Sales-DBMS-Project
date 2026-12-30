@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, History, RotateCcw, UploadCloud } from 'lucide-react';
+import { Download, RotateCcw } from 'lucide-react';
 import { apiClient } from '../api/client.js';
 import { buildRejectedRowsCsv } from '../utils/format.js';
 
@@ -86,18 +86,36 @@ export function ImportExportTab({ onDataChanged, showToast }) {
   }
 
   return (
-    <div className="anim-tab" data-tour="import" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <section className="widget-card">
-        <div className="widget-head">
-          <h2><UploadCloud size={18} /> Import Workbook (.xlsx or .csv)</h2>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <a href={apiClient.getWorkbookExportUrl()} className="btn btn-secondary btn-sm">
-              <Download size={14} /> Export workbook (.xlsx)
-            </a>
-            <a href={apiClient.getDirectoryCsvUrl()} className="btn btn-secondary btn-sm">
-              <Download size={14} /> Export directory (.csv)
-            </a>
-          </div>
+    <div data-tour="import" className="import-stack">
+      <header className="page-header" style={{ marginBottom: 0 }}>
+        <div>
+          <h1 className="page-title">Import & Export</h1>
+          <p className="page-subtitle">
+            Preview workbooks before saving, roll back any batch, or export clean files.
+          </p>
+        </div>
+        <div className="page-actions">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => apiClient.downloadWorkbook().catch((err) => showToast(err.message))}
+          >
+            <Download size={14} strokeWidth={1.75} aria-hidden="true" /> Export workbook (.xlsx)
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => apiClient.downloadDirectoryCsv().catch((err) => showToast(err.message))}
+          >
+            <Download size={14} strokeWidth={1.75} aria-hidden="true" /> Export directory (.csv)
+          </button>
+        </div>
+      </header>
+
+      <section className="card" aria-labelledby="import-heading">
+        <div className="card-head">
+          <h2 id="import-heading" className="card-title">Upload workbook</h2>
+          <span className="card-meta">Dry-run runs before anything is saved</span>
         </div>
 
         <div
@@ -116,13 +134,14 @@ export function ImportExportTab({ onDataChanged, showToast }) {
         >
           <div>
             <strong>{file ? file.name : 'Drop Sales Database 2026.xlsx or .csv here'}</strong>
-            <div className="muted">Dry-run preview runs first; nothing is saved until you confirm.</div>
+            <div className="muted">Supports multi-tab .xlsx workbooks and single .csv sheets.</div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div className="dropzone-controls">
             <input
               type="file"
               accept=".xlsx,.csv"
+              aria-label="Select workbook file"
               onChange={(e) => {
                 const chosen = e.target.files?.[0] || null;
                 setFile(chosen);
@@ -131,12 +150,14 @@ export function ImportExportTab({ onDataChanged, showToast }) {
             />
             <input
               type="text"
+              className="field-input-sm"
               value={csvSheetName}
               onChange={(e) => setCsvSheetName(e.target.value)}
               placeholder="CSV tab name"
-              style={{ width: 120, padding: '6px 8px', borderRadius: 5, border: '1px solid var(--border)' }}
+              aria-label="CSV tab name"
+              style={{ width: 120 }}
             />
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.82rem' }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.8125rem' }}>
               <input
                 type="checkbox"
                 checked={fillBlanksOnly}
@@ -146,7 +167,7 @@ export function ImportExportTab({ onDataChanged, showToast }) {
             </label>
             <button
               type="button"
-              className="btn btn-primary btn-sm"
+              className="btn btn-secondary"
               disabled={busy}
               onClick={() => handlePreview(file)}
             >
@@ -158,19 +179,19 @@ export function ImportExportTab({ onDataChanged, showToast }) {
         {error && <div className="form-error" style={{ marginTop: 12 }}>{error}</div>}
 
         {preview && (
-          <div style={{ marginTop: 14, padding: 14, background: 'var(--sea-glass)', borderRadius: 8 }}>
+          <div className="preview-panel">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
               <div>
-                <strong>Profile Report: {preview.fileName}</strong>
-                <div className="muted">
-                  Read: {preview.rowsRead} · Will import: {preview.rowsImported} · Rejected: {preview.rowsRejected} ·{' '}
-                  New companies: {preview.companiesCreated} · Matched: {preview.companiesMatched} · Phones split: {preview.phonesSplit}
+                <strong>Profile report: {preview.fileName}</strong>
+                <div className="muted num" style={{ marginTop: 2 }}>
+                  Read: {preview.rowsRead}. Will import: {preview.rowsImported}. Rejected: {preview.rowsRejected}.{' '}
+                  New companies: {preview.companiesCreated}. Matched: {preview.companiesMatched}. Phones split: {preview.phonesSplit}.
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 {preview.rejectedRows?.length > 0 && (
                   <button type="button" className="btn btn-secondary btn-sm" onClick={downloadRejectedCsv}>
-                    <Download size={14} /> Rejected rows (.csv)
+                    <Download size={13} aria-hidden="true" /> Rejected rows (.csv)
                   </button>
                 )}
                 <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={handleCommit}>
@@ -183,10 +204,10 @@ export function ImportExportTab({ onDataChanged, showToast }) {
             </div>
 
             {preview.tabs?.length > 0 && (
-              <div className="chips-row" style={{ marginTop: 10 }}>
+              <div className="chips-row" style={{ marginTop: 12 }}>
                 {preview.tabs.map((t) => (
                   <span key={t.tabName} className="person-chip">
-                    <strong>{t.tabName}</strong>:{' '}
+                    <strong style={{ color: 'var(--text)', marginRight: 4 }}>{t.tabName}:</strong>
                     {t.status === 'ok' ? `${t.rowsImported}/${t.rowsRead} ok (${t.rowsRejected} rejected)` : t.status}
                   </span>
                 ))}
@@ -196,37 +217,29 @@ export function ImportExportTab({ onDataChanged, showToast }) {
             {preview.nearDuplicateCompanies?.length > 0 && (
               <div className="muted" style={{ marginTop: 8 }}>
                 Near-duplicate companies (not auto-merged):{' '}
-                {preview.nearDuplicateCompanies.map((n) => `${n.incoming} ≈ ${n.existing}`).join(', ')}
+                {preview.nearDuplicateCompanies.map((n) => `${n.incoming} vs ${n.existing}`).join(', ')}
               </div>
             )}
           </div>
         )}
       </section>
 
-      <section className="widget-card">
-        <div className="widget-head">
-          <h2><History size={18} /> Import Batch History</h2>
+      <section className="card" aria-labelledby="batches-heading">
+        <div className="card-head">
+          <h2 id="batches-heading" className="card-title">Import batch history</h2>
+          <span className="card-meta num">{batches.length} batches</span>
         </div>
         {batches.length === 0 ? (
           <p className="muted">No import batches recorded yet.</p>
         ) : (
-          <div className="widget-list">
+          <div>
             {batches.map((b) => (
-              <div
-                key={b.id}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  padding: '8px 10px',
-                  border: '1px solid var(--border)',
-                  borderRadius: 6
-                }}
-              >
+              <div key={b.id} className="batch-row">
                 <div>
-                  <strong>#{b.id} {b.file_name}</strong>
-                  <div className="muted">
-                    {b.rows_imported} imported · {b.rows_rejected} rejected · {b.imported_at} · Status: {b.status}
+                  <span className="mono muted" style={{ marginRight: 8 }}>#{b.id}</span>
+                  <strong>{b.file_name}</strong>
+                  <div className="muted num" style={{ marginTop: 2 }}>
+                    {b.rows_imported} imported, {b.rows_rejected} rejected. {b.imported_at}. Status: {b.status}
                   </div>
                 </div>
                 {b.status === 'committed' ? (
@@ -236,7 +249,7 @@ export function ImportExportTab({ onDataChanged, showToast }) {
                     disabled={busy}
                     onClick={() => handleRollback(b.id)}
                   >
-                    <RotateCcw size={13} /> Rollback
+                    <RotateCcw size={13} aria-hidden="true" /> Rollback
                   </button>
                 ) : (
                   <span className="muted">Rolled back</span>

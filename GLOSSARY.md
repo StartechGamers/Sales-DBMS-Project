@@ -13,4 +13,4 @@ Shared domain language for the codebase, API, and UI.
 - **Account Manager**: The salesperson owning the relationship (e.g., `Monica`, `Kavita`, `Kaushik`), imported from `A/C maneger` / `A/C manager`.
 - **First Contacted By**: Who reached the Contact first; set once from the first interaction or import's `Updated By` and changed only by explicit edit.
 - **Handled By**: Who is following up now; defaults to the person logging the latest interaction.
-- **Contact Count**: Total interactions logged for a Contact, maintained automatically by SQLite triggers. Company contact count is computed on read as the sum across its contacts.
+- **Contact Count**: Total interactions logged for a Contact, maintained automatically by database triggers (SQLite in local mode, PL/pgSQL in Supabase Postgres). Company contact count is computed on read as the sum across its contacts.

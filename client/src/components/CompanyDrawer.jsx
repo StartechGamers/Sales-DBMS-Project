@@ -6,6 +6,7 @@ import { StatusBadge } from './StatusBadge.jsx';
 export function CompanyDrawer({
   companyId,
   currentUser,
+  isAdmin = true,
   onUserUsed,
   onClose,
   onEditContact,
@@ -152,7 +153,7 @@ export function CompanyDrawer({
               )}
 
               {pinnedRemarks.length > 0 && (
-                <div className="person-card" style={{ background: '#F8FBFB' }}>
+                <div className="person-card" style={{ background: 'var(--raised)' }}>
                   <strong>Pinned remarks</strong>
                   {pinnedRemarks.map((n) => <div key={n.id} style={{ fontSize: '0.84rem', marginTop: 4 }}>• {n.body}</div>)}
                 </div>
@@ -189,33 +190,37 @@ export function CompanyDrawer({
                     >
                       <PhoneCall size={13} strokeWidth={2} /> Log call
                     </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => {
-                        setActiveSlot({ contactId: c.id, type: 'note' });
-                        setFormState({ note_type: 'caution', body: '' });
-                      }}
-                    >
-                      <Pin size={13} strokeWidth={2} /> Pin note
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => {
-                        setActiveSlot({ contactId: c.id, type: 'phone' });
-                        setFormState({ phone_number: '' });
-                      }}
-                    >
-                      <Phone size={13} strokeWidth={2} /> Add phone
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => onEditContact({ ...c, company_name: data.company.name, city: data.company.city })}
-                    >
-                      <Edit3 size={13} strokeWidth={2} /> Edit
-                    </button>
+                    {isAdmin && (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => {
+                            setActiveSlot({ contactId: c.id, type: 'note' });
+                            setFormState({ note_type: 'caution', body: '' });
+                          }}
+                        >
+                          <Pin size={13} strokeWidth={2} /> Pin note
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => {
+                            setActiveSlot({ contactId: c.id, type: 'phone' });
+                            setFormState({ phone_number: '' });
+                          }}
+                        >
+                          <Phone size={13} strokeWidth={2} /> Add phone
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => onEditContact({ ...c, company_name: data.company.name, city: data.company.city })}
+                        >
+                          <Edit3 size={13} strokeWidth={2} /> Edit
+                        </button>
+                      </>
+                    )}
                   </div>
 
                   {activeSlot && activeSlot.contactId === c.id && (
@@ -311,23 +316,25 @@ export function CompanyDrawer({
                   <p className="muted">No interactions logged yet.</p>
                 ) : timelineItems.map((t) => (
                   <div key={t.id} className="timeline-item">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', color: 'var(--muted)' }}>
                       <span><strong>{t.contact_name || 'Contact'}</strong> · {t.handled_by || '—'}</span>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                         {(t.occurred_at || '').slice(0, 16)}
-                        <button
-                          type="button"
-                          className="btn btn-icon"
-                          aria-label="Remove interaction"
-                          title="Remove interaction"
-                          onClick={async () => {
-                            await apiClient.deleteInteraction(t.id);
-                            showToast('Interaction removed');
-                            await Promise.all([loadDrawer(), onDataChanged()]);
-                          }}
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            className="btn btn-icon"
+                            aria-label="Remove interaction"
+                            title="Remove interaction"
+                            onClick={async () => {
+                              await apiClient.deleteInteraction(t.id);
+                              showToast('Interaction removed');
+                              await Promise.all([loadDrawer(), onDataChanged()]);
+                            }}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
                       </span>
                     </div>
                     <div>{t.outcome || ''}{t.summary ? ` — ${t.summary}` : ''}</div>

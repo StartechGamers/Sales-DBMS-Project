@@ -90,19 +90,19 @@ export function ContactModal({ open, initialContact, onClose, onSaved, showToast
       className="modal"
       closedby="any"
       onCancel={(e) => { e.preventDefault(); onClose(); }}
-      aria-labelledby="contact-modal-h1"
+      aria-labelledby="contact-modal-title"
     >
       <form onSubmit={handleSubmit}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <h1 id="contact-modal-h1" style={{ margin: 0, fontSize: '1.1rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+          <h2 id="contact-modal-title" style={{ margin: 0, fontSize: '1.125rem' }}>
             {initialContact ? 'Edit contact' : 'Add contact'}
-          </h1>
-          <button type="button" className="btn btn-link btn-sm" onClick={onClose}>
-            <X size={15} /> Cancel
+          </h2>
+          <button type="button" className="btn btn-icon" aria-label="Close modal" onClick={onClose}>
+            <X size={16} />
           </button>
         </div>
 
-        {error && <div className="form-error">{error}</div>}
+        {error && <div className="form-error" style={{ marginBottom: 12 }}>{error}</div>}
 
         <div className="form-grid">
           <label className="field-label">Company name *
@@ -140,7 +140,7 @@ export function ContactModal({ open, initialContact, onClose, onSaved, showToast
             <input
               value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })}
-              placeholder="name@company.example.com"
+              placeholder="kirti.sharma@company.in"
             />
           </label>
           <label className="field-label">Account manager
@@ -167,7 +167,9 @@ export function ContactModal({ open, initialContact, onClose, onSaved, showToast
               value={form.booking_status}
               onChange={(e) => setForm({ ...form, booking_status: e.target.value })}
             >
-              {BOOKING_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+              {BOOKING_STATUSES.map((s) => (
+                <option key={s.value} value={s.value}>{s.label}</option>
+              ))}
             </select>
           </label>
           <label className="field-label">Source sheet
@@ -178,7 +180,7 @@ export function ContactModal({ open, initialContact, onClose, onSaved, showToast
           </label>
         </div>
 
-        <label className="field-label" style={{ marginTop: 10 }}>Address
+        <label className="field-label" style={{ marginTop: 12 }}>Address
           <input
             value={form.address}
             onChange={(e) => setForm({ ...form, address: e.target.value })}
@@ -187,9 +189,9 @@ export function ContactModal({ open, initialContact, onClose, onSaved, showToast
         </label>
 
         {!initialContact && (
-          <div style={{ marginTop: 12 }}>
+          <div style={{ marginTop: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-              <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>Phone numbers</span>
+              <span style={{ fontSize: '0.75rem', fontWeight: 500 }}>Phone numbers</span>
               <button
                 type="button"
                 className="btn btn-link btn-sm"
@@ -201,7 +203,8 @@ export function ContactModal({ open, initialContact, onClose, onSaved, showToast
             {form.phones.map((p, idx) => (
               <div key={idx} style={{ display: 'flex', gap: 8, marginBottom: 6 }}>
                 <input
-                  style={{ flex: 1, padding: '7px 9px', border: '1px solid var(--border)', borderRadius: 5 }}
+                  className="field-input-sm"
+                  style={{ flex: 1, height: 36 }}
                   value={p}
                   placeholder="e.g. 9845011223"
                   onChange={(e) => {
@@ -214,6 +217,8 @@ export function ContactModal({ open, initialContact, onClose, onSaved, showToast
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
+                    style={{ height: 36 }}
+                    aria-label="Remove phone field"
                     onClick={() => setForm({ ...form, phones: form.phones.filter((_, i) => i !== idx) })}
                   >
                     <Trash2 size={13} />
@@ -224,7 +229,8 @@ export function ContactModal({ open, initialContact, onClose, onSaved, showToast
           </div>
         )}
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 18 }}>
+          <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
           <button type="submit" className="btn btn-primary">Save contact</button>
         </div>
       </form>

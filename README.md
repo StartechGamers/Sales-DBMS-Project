@@ -29,8 +29,11 @@ Open `http://localhost:3000` in Chrome, Edge, or Firefox. The server binds stric
 
 ## Architecture
 
-- `src/db/`: Single module seam wrapping `node:sqlite`, migrations (`migrations/001_initial.sql`), triggers, and transactions.
+- `src/db/`: Database seam with `index.js` (`node:sqlite` for local dev & tests) and `postgres.js` (`pg` for Supabase Postgres in deployed mode), plus migrations (`migrations/001_initial.sql`, `001_initial_postgres.sql`).
 - `src/cleaning/`: Pure normalization and classification rules (company names, phone splitting, city normalization, `Column2`–`Column4` classification).
-- `src/importer/`: Multi-tab `.xlsx` and `.csv` preview, commit, batch rollback, workbook export, and directory CSV export.
-- `src/server/`: Express JSON API (`/api/*`) + static file server (`public/`) with localhost-only Host check and no CORS headers.
-- `public/`: Plain ES-module search-first dashboard, directory table, and company drawer.
+- `src/importer/`: Multi-tab `.xlsx` and `.csv` preview, commit, batch rollback (local mode), workbook export, and directory CSV export.
+- `src/server/`: Express JSON API (`/api/*`) with localhost-only Host guard in local mode and Supabase Auth JWT + Admin/Member RBAC in deployed mode.
+- `api/index.js` & `vercel.json`: Vercel serverless wrapper serving `/api/*` and the Vite build in `public/`.
+- `client/`: React 19 + Vite frontend (`framed-sheet` design system) built into `public/` via `npm run build`.
+
+See [ADR-002](docs/adr/ADR-002-vercel-supabase.md) for the Vercel + Supabase deployment architecture.

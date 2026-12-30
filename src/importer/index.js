@@ -441,7 +441,7 @@ export function rollbackBatch(salesDb, batchId) {
  */
 export async function exportWorkbookBuffer(salesDb) {
   const workbook = new ExcelJS.Workbook();
-  const rows = salesDb.getExportSnapshot();
+  const rows = await salesDb.getExportSnapshot();
 
   const bySheet = new Map();
   for (const r of rows) {
@@ -486,8 +486,8 @@ export async function exportWorkbookBuffer(salesDb) {
 /**
  * Exports filtered directory contacts as a CSV string with formula-injection protection.
  */
-export function exportDirectoryCsv(salesDb, filters = {}) {
-  const { contacts } = salesDb.listContacts({ ...filters, limit: 50000, offset: 0 });
+export async function exportDirectoryCsv(salesDb, filters = {}) {
+  const { contacts } = await salesDb.listContacts({ ...filters, limit: 50000, offset: 0 });
   const header = [
     'Company', 'Contact Person', 'Phone', 'Designation', 'Email',
     'City', 'Account Manager', 'First Contacted By', 'Handled By',

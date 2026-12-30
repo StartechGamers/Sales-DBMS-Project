@@ -170,7 +170,7 @@ export function GuidedTour({ open, onClose, onNavigateTab }) {
                 Next <ArrowRight size={13} className="m-arrow" />
               </button>
             ) : (
-              <button type="button" className="btn btn-gold btn-sm" onClick={onClose}>
+              <button type="button" className="btn btn-primary btn-sm" onClick={onClose}>
                 Done
               </button>
             )}
