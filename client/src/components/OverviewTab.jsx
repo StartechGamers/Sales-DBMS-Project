@@ -94,13 +94,14 @@ export function OverviewTab({
               Import .xlsx
             </button>
           ) : isAdmin ? (
-            <a
-              href={apiClient.getWorkbookExportUrl()}
+            <button
+              type="button"
               className="btn btn-secondary"
+              onClick={() => apiClient.downloadWorkbook().catch(() => {})}
             >
               <Download size={15} strokeWidth={1.75} aria-hidden="true" />
               Export .xlsx
-            </a>
+            </button>
           ) : null}
         </div>
       </header>

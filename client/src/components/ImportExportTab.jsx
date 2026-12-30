@@ -95,12 +95,20 @@ export function ImportExportTab({ onDataChanged, showToast }) {
           </p>
         </div>
         <div className="page-actions">
-          <a href={apiClient.getWorkbookExportUrl()} className="btn btn-secondary">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => apiClient.downloadWorkbook().catch((err) => showToast(err.message))}
+          >
             <Download size={14} strokeWidth={1.75} aria-hidden="true" /> Export workbook (.xlsx)
-          </a>
-          <a href={apiClient.getDirectoryCsvUrl()} className="btn btn-secondary">
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => apiClient.downloadDirectoryCsv().catch((err) => showToast(err.message))}
+          >
             <Download size={14} strokeWidth={1.75} aria-hidden="true" /> Export directory (.csv)
-          </a>
+          </button>
         </div>
       </header>
 

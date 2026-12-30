@@ -1,12 +1,20 @@
 import pg from 'pg';
-import { AppError, VALID_BOOKING_STATUSES } from './index.js';
+import { AppError, BOOKING_STATUSES as VALID_BOOKING_STATUSES } from './index.js';
 import {
   normalizeCity,
   normalizeCompanyName,
   normalizePersonName,
-  parsePhones,
-  validateEmail
+  splitPhones,
+  normalizeEmail as validateEmail
 } from '../cleaning/index.js';
+
+function parsePhones(raw) {
+  const { phones, errors } = splitPhones(raw);
+  if (errors.length && phones.length === 0) {
+    throw new AppError(400, 'INVALID_PHONE', errors[0].message, 'phone_number');
+  }
+  return phones;
+}
 
 const { Pool } = pg;
 

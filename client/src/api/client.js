@@ -139,5 +139,33 @@ export const apiClient = {
   getDirectoryCsvUrl: (filters = {}) => {
     const qs = toQueryString(filters);
     return qs ? `/api/export/directory.csv?${qs}` : '/api/export/directory.csv';
+  },
+
+  downloadWorkbook: () => downloadFile('/api/export/workbook', 'Sales_Database_Export.xlsx'),
+  downloadDirectoryCsv: (filters = {}) => {
+    const qs = toQueryString(filters);
+    const url = qs ? `/api/export/directory.csv?${qs}` : '/api/export/directory.csv';
+    return downloadFile(url, 'Sales_Directory_Export.csv');
   }
 };
+
+async function downloadFile(url, fallbackName) {
+  const res = await fetch(url, { headers: withAuth({}) });
+  if (!res.ok) {
+    let data = null;
+    try { data = await res.json(); } catch { /* ignore non-JSON */ }
+    throw new ApiError(
+      res.status,
+      data?.error?.code || 'EXPORT_FAILED',
+      data?.error?.message || `Export failed (${res.status})`,
+      data?.error?.field || null
+    );
+  }
+  const blob = await res.blob();
+  const objUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = objUrl;
+  a.download = fallbackName;
+  a.click();
+  URL.revokeObjectURL(objUrl);
+}

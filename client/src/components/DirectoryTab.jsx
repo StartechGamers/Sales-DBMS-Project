@@ -110,10 +110,14 @@ export function DirectoryTab({
               Clear search
             </button>
           ) : isAdmin ? (
-            <a href={apiClient.getDirectoryCsvUrl(filters)} className="btn btn-secondary">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => apiClient.downloadDirectoryCsv(filters).catch((err) => showToast(err.message))}
+            >
               <Download size={14} strokeWidth={1.75} aria-hidden="true" />
               Export CSV
-            </a>
+            </button>
           ) : null}
         </div>
       </header>
