@@ -188,6 +188,10 @@ export function createApp(salesDb, options = {}) {
     res.json(await salesDb.getKpis());
   }));
 
+  app.get('/api/analytics/summary', asyncHandler(async (_req, res) => {
+    res.json(await salesDb.getAnalyticsSummary());
+  }));
+
   app.get('/api/lookups', asyncHandler(async (_req, res) => {
     res.json(await salesDb.getLookups());
   }));

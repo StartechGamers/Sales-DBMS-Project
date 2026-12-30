@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 
 const SEGMENTS = [
-  { key: 'booked', label: 'Booked', color: '#1e7b4f' },
-  { key: 'open_inquiries', label: 'Open inquiries', color: '#1b6c80' },
-  { key: 'follow_ups', label: 'Follow-ups', color: '#a86f0c' },
-  { key: 'lost', label: 'Lost', color: '#7a8186' }
+  { key: 'booked', label: 'Booked', color: 'var(--positive)' },
+  { key: 'open_inquiries', label: 'Open inquiries', color: 'var(--chart-1)' },
+  { key: 'follow_ups', label: 'Follow-ups', color: 'var(--chart-3)' },
+  { key: 'lost', label: 'Lost', color: 'var(--chart-lost)' }
 ];
 
 export function PipelineChart({ kpis, onSelectSegment }) {
@@ -41,7 +41,7 @@ export function PipelineChart({ kpis, onSelectSegment }) {
             cy="82"
             r={radius}
             fill="none"
-            stroke="#edf1f2"
+            stroke="var(--rule)"
             strokeWidth="10"
           />
           {arcs.map((arc) => (

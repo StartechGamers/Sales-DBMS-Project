@@ -47,6 +47,7 @@ function toQueryString(params = {}) {
 export const apiClient = {
   getMe: ({ signal } = {}) => request('/api/me', { signal }),
   getKpis: ({ signal } = {}) => request('/api/kpis', { signal }),
+  getAnalyticsSummary: ({ signal } = {}) => request('/api/analytics/summary', { signal }),
   getLookups: ({ signal } = {}) => request('/api/lookups', { signal }),
 
   searchCompanies: (q, limit = 25, offset = 0, { signal } = {}) =>

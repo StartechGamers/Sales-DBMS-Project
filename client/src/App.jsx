@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Compass, FileSpreadsheet, LayoutDashboard, LogOut, Menu, Plus, Search,
+  BarChart3, Compass, FileSpreadsheet, LayoutDashboard, LogOut, Menu, Palette, Plus, Search,
   UploadCloud, UserCheck, Users, X, ZoomIn, ZoomOut
 } from 'lucide-react';
 import { apiClient, setAuthToken } from './api/client.js';
@@ -15,8 +15,17 @@ import { CompanyDrawer } from './components/CompanyDrawer.jsx';
 import { ContactModal } from './components/ContactModal.jsx';
 import { GuidedTour } from './components/GuidedTour.jsx';
 
+const AnalyticsTab = lazy(() => import('./components/AnalyticsTab.jsx'));
+
+const THEMES = [
+  { id: 'lagoon', label: 'Lagoon Light' },
+  { id: 'slate', label: 'Slate Minimal' },
+  { id: 'dark', label: 'Neutral Dark' }
+];
+
 const BASE_TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   { id: 'directory', label: 'Directory', icon: Users },
   { id: 'sheet', label: 'Excel Sheet', icon: FileSpreadsheet },
   { id: 'import', label: 'Import & Export', icon: UploadCloud }
@@ -46,6 +55,9 @@ export function App() {
   const [zoomPct, setZoomPct] = useState(
     () => clampZoom(localStorage.getItem('angsana_ui_zoom') || 100)
   );
+  const [theme, setTheme] = useState(
+    () => localStorage.getItem('angsana_ui_theme') || 'lagoon'
+  );
   const [tourOpen, setTourOpen] = useState(false);
 
   const searchInputRef = useRef(null);
@@ -60,6 +72,15 @@ export function App() {
     document.documentElement.style.fontSize = `${(zoomPct / 100) * 16}px`;
     localStorage.setItem('angsana_ui_zoom', String(zoomPct));
   }, [zoomPct]);
+
+  useEffect(() => {
+    if (theme === 'lagoon') {
+      document.documentElement.removeAttribute('data-theme');
+    } else {
+      document.documentElement.setAttribute('data-theme', theme);
+    }
+    localStorage.setItem('angsana_ui_theme', theme);
+  }, [theme]);
 
   // Supabase session listener when deployed
   useEffect(() => {
@@ -255,6 +276,17 @@ export function App() {
             </div>
           )}
 
+          <label className="theme-select-wrap" title="Switch interface color theme">
+            <span className="sidebar-identity-label">
+              <Palette size={14} strokeWidth={1.75} aria-hidden="true" /> Theme
+            </span>
+            <select value={theme} onChange={(e) => setTheme(e.target.value)}>
+              {THEMES.map((t) => (
+                <option key={t.id} value={t.id}>{t.label}</option>
+              ))}
+            </select>
+          </label>
+
           {isDeployed ? (
             <div className="sidebar-identity">
               <span className="sidebar-identity-label">
@@ -386,6 +418,21 @@ export function App() {
               onOpenImport={() => setActiveTab('import')}
               onOpenCompany={(id) => setDrawerCompanyId(id)}
             />
+          )}
+
+          {activeTab === 'analytics' && (
+            <Suspense fallback={<p className="muted">Loading analytics…</p>}>
+              <AnalyticsTab
+                refreshVersion={refreshVersion}
+                onFilterDirectory={(patch) => {
+                  setQuery('');
+                  setFilterIntent({ ...patch, _nonce: Date.now() });
+                  setActiveTab('directory');
+                }}
+                onOpenCompany={(id) => setDrawerCompanyId(id)}
+                showToast={showToast}
+              />
+            </Suspense>
           )}
 
           {activeTab === 'directory' && (

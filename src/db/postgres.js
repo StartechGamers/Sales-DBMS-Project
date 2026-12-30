@@ -810,6 +810,169 @@ export class SalesPostgresDatabase {
     };
   }
 
+  async getAnalyticsSummary() {
+    const [callRes, funnelRes, cityRes, sheetRes, followRes, staleRes, repRes, hygieneRes] = await Promise.all([
+      this.pool.query(`
+        SELECT
+          date_trunc('week', occurred_at)::date::text AS week_start,
+          COUNT(*)::int AS total_touches,
+          COUNT(DISTINCT contact_id)::int AS unique_contacts
+        FROM interactions
+        WHERE occurred_at >= NOW() - INTERVAL '12 weeks'
+        GROUP BY 1
+        ORDER BY 1 ASC
+      `),
+      this.pool.query(`
+        SELECT booking_status, COUNT(*)::int AS count
+        FROM contacts
+        GROUP BY booking_status
+      `),
+      this.pool.query(`
+        SELECT
+          COALESCE(NULLIF(TRIM(comp.city), ''), 'Unspecified') AS city,
+          COUNT(c.id)::int AS total_contacts,
+          COUNT(*) FILTER (WHERE c.booking_status = 'booked')::int AS booked,
+          COUNT(*) FILTER (WHERE comp.city_needs_review = 1)::int AS needs_review
+        FROM contacts c
+        JOIN companies comp ON comp.id = c.company_id
+        GROUP BY 1
+        ORDER BY total_contacts DESC
+        LIMIT 12
+      `),
+      this.pool.query(`
+        SELECT
+          COALESCE(NULLIF(TRIM(source_sheet), ''), 'Direct') AS source_sheet,
+          COUNT(*)::int AS total,
+          COUNT(*) FILTER (WHERE booking_status = 'booked')::int AS booked,
+          COUNT(*) FILTER (WHERE booking_status IN ('in_progress', 'follow_up_later'))::int AS active,
+          COUNT(*) FILTER (WHERE booking_status = 'lost')::int AS lost
+        FROM contacts
+        GROUP BY 1
+        ORDER BY total DESC
+      `),
+      this.pool.query(`
+        WITH latest_followup AS (
+          SELECT DISTINCT ON (contact_id)
+            contact_id,
+            next_followup_at
+          FROM interactions
+          WHERE next_followup_at IS NOT NULL
+            AND next_followup_at ~ '^\\d{4}-\\d{2}-\\d{2}'
+          ORDER BY contact_id, occurred_at DESC
+        )
+        SELECT
+          c.id,
+          c.company_id,
+          comp.name AS company_name,
+          c.full_name,
+          c.account_manager,
+          c.booking_status,
+          SUBSTRING(lf.next_followup_at FROM 1 FOR 10) AS due_date
+        FROM latest_followup lf
+        JOIN contacts c ON c.id = lf.contact_id
+        JOIN companies comp ON comp.id = c.company_id
+        WHERE c.booking_status NOT IN ('booked', 'lost')
+        ORDER BY due_date ASC
+        LIMIT 25
+      `),
+      this.pool.query(`
+        SELECT
+          c.id,
+          c.company_id,
+          comp.name AS company_name,
+          c.full_name,
+          c.account_manager,
+          c.booking_status,
+          c.contact_count,
+          c.last_contacted_at
+        FROM contacts c
+        JOIN companies comp ON comp.id = c.company_id
+        WHERE c.booking_status IN ('not_booked', 'in_progress', 'follow_up_later')
+          AND (c.last_contacted_at IS NULL OR c.last_contacted_at < NOW() - INTERVAL '30 days')
+        ORDER BY c.last_contacted_at ASC NULLS FIRST
+        LIMIT 25
+      `),
+      this.pool.query(`
+        SELECT
+          COALESCE(NULLIF(TRIM(account_manager), ''), 'Unassigned') AS account_manager,
+          COUNT(*)::int AS total_contacts,
+          COALESCE(SUM(contact_count), 0)::int AS total_touches,
+          COUNT(*) FILTER (WHERE booking_status = 'booked')::int AS booked
+        FROM contacts
+        GROUP BY 1
+        ORDER BY total_contacts DESC
+      `),
+      this.pool.query(`
+        SELECT
+          (SELECT COUNT(*)::int FROM contacts WHERE email_invalid = 1) AS invalid_emails,
+          (SELECT COUNT(*)::int FROM companies WHERE city_needs_review = 1) AS cities_needing_review,
+          (SELECT COUNT(*)::int FROM contact_notes WHERE note_type = 'caution' AND is_pinned = 1) AS pinned_cautions
+      `)
+    ]);
+
+    const funnelOrder = ['not_booked', 'in_progress', 'follow_up_later', 'booked', 'lost'];
+    const funnelMap = new Map(funnelRes.rows.map((r) => [r.booking_status, toNumber(r.count)]));
+    const hygiene = hygieneRes.rows[0] || {};
+
+    return {
+      call_activity: callRes.rows.map((r) => ({
+        week_start: r.week_start,
+        total_touches: toNumber(r.total_touches),
+        unique_contacts: toNumber(r.unique_contacts)
+      })),
+      status_funnel: funnelOrder.map((status) => ({
+        booking_status: status,
+        count: funnelMap.get(status) || 0
+      })),
+      by_city: cityRes.rows.map((r) => ({
+        city: r.city,
+        total_contacts: toNumber(r.total_contacts),
+        booked: toNumber(r.booked),
+        needs_review: toNumber(r.needs_review)
+      })),
+      by_source_sheet: sheetRes.rows.map((r) => {
+        const total = toNumber(r.total);
+        const booked = toNumber(r.booked);
+        return {
+          source_sheet: r.source_sheet,
+          total,
+          booked,
+          active: toNumber(r.active),
+          lost: toNumber(r.lost),
+          booked_rate_pct: total > 0 ? Number(((booked / total) * 100).toFixed(1)) : 0
+        };
+      }),
+      upcoming_followups: followRes.rows.map((r) => ({
+        ...r,
+        id: toNumber(r.id),
+        company_id: toNumber(r.company_id)
+      })),
+      stale_leads: staleRes.rows.map((r) => ({
+        ...r,
+        id: toNumber(r.id),
+        company_id: toNumber(r.company_id),
+        contact_count: toNumber(r.contact_count),
+        last_contacted_at: toIsoOrNull(r.last_contacted_at)
+      })),
+      by_rep: repRes.rows.map((r) => {
+        const total = toNumber(r.total_contacts);
+        const booked = toNumber(r.booked);
+        return {
+          account_manager: r.account_manager,
+          total_contacts: total,
+          total_touches: toNumber(r.total_touches),
+          booked,
+          booked_rate_pct: total > 0 ? Number(((booked / total) * 100).toFixed(1)) : 0
+        };
+      }),
+      data_hygiene: {
+        invalid_emails: toNumber(hygiene.invalid_emails),
+        cities_needing_review: toNumber(hygiene.cities_needing_review),
+        pinned_cautions: toNumber(hygiene.pinned_cautions)
+      }
+    };
+  }
+
   async getLookups() {
     const [mgrs, sheets, cities, people] = await Promise.all([
       this.pool.query(`SELECT DISTINCT account_manager AS v FROM contacts WHERE NULLIF(TRIM(account_manager), '') IS NOT NULL ORDER BY v ASC`),

@@ -70,7 +70,7 @@ export class SalesDatabase {
     let currentVersion = versionRow ? Number(versionRow.user_version) : 0;
 
     const files = fs.readdirSync(MIGRATIONS_DIR)
-      .filter((f) => /^\d+_.*\.sql$/.test(f))
+      .filter((f) => /^\d+_.*\.sql$/.test(f) && !/_postgres\.sql$/i.test(f))
       .sort();
 
     for (const file of files) {
@@ -1039,6 +1039,133 @@ export class SalesDatabase {
       lost: totals.lost || 0,
       by_account_manager: byAccountManager,
       by_source_sheet: bySourceSheet
+    };
+  }
+
+  getAnalyticsSummary() {
+    const callActivity = this.db.prepare(`
+      SELECT
+        date(occurred_at, 'weekday 0', '-6 days') AS week_start,
+        COUNT(*) AS total_touches,
+        COUNT(DISTINCT contact_id) AS unique_contacts
+      FROM interactions
+      WHERE occurred_at >= datetime('now', '-84 days')
+      GROUP BY week_start
+      ORDER BY week_start ASC
+    `).all();
+
+    const rawFunnel = this.db.prepare(`
+      SELECT booking_status, COUNT(*) AS count
+      FROM contacts
+      GROUP BY booking_status
+    `).all();
+    const funnelOrder = ['not_booked', 'in_progress', 'follow_up_later', 'booked', 'lost'];
+    const funnelMap = new Map(rawFunnel.map((r) => [r.booking_status, r.count]));
+    const statusFunnel = funnelOrder.map((status) => ({
+      booking_status: status,
+      count: funnelMap.get(status) || 0
+    }));
+
+    const byCity = this.db.prepare(`
+      SELECT
+        COALESCE(NULLIF(TRIM(comp.city), ''), 'Unspecified') AS city,
+        COUNT(c.id) AS total_contacts,
+        SUM(CASE WHEN c.booking_status = 'booked' THEN 1 ELSE 0 END) AS booked,
+        SUM(CASE WHEN comp.city_needs_review = 1 THEN 1 ELSE 0 END) AS needs_review
+      FROM contacts c
+      JOIN companies comp ON comp.id = c.company_id
+      GROUP BY COALESCE(NULLIF(TRIM(comp.city), ''), 'Unspecified')
+      ORDER BY total_contacts DESC
+      LIMIT 12
+    `).all();
+
+    const bySourceSheet = this.db.prepare(`
+      SELECT
+        COALESCE(NULLIF(TRIM(source_sheet), ''), 'Direct') AS source_sheet,
+        COUNT(*) AS total,
+        SUM(CASE WHEN booking_status = 'booked' THEN 1 ELSE 0 END) AS booked,
+        SUM(CASE WHEN booking_status IN ('in_progress', 'follow_up_later') THEN 1 ELSE 0 END) AS active,
+        SUM(CASE WHEN booking_status = 'lost' THEN 1 ELSE 0 END) AS lost
+      FROM contacts
+      GROUP BY COALESCE(NULLIF(TRIM(source_sheet), ''), 'Direct')
+      ORDER BY total DESC
+    `).all().map((r) => ({
+      ...r,
+      booked_rate_pct: r.total > 0 ? Number(((r.booked / r.total) * 100).toFixed(1)) : 0
+    }));
+
+    const upcomingFollowups = this.db.prepare(`
+      SELECT
+        c.id,
+        c.company_id,
+        comp.name AS company_name,
+        c.full_name,
+        c.account_manager,
+        c.booking_status,
+        substr(MAX(i.next_followup_at), 1, 10) AS due_date
+      FROM interactions i
+      JOIN contacts c ON c.id = i.contact_id
+      JOIN companies comp ON comp.id = c.company_id
+      WHERE c.booking_status NOT IN ('booked', 'lost')
+        AND i.next_followup_at IS NOT NULL
+        AND i.next_followup_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*'
+      GROUP BY c.id
+      ORDER BY due_date ASC
+      LIMIT 25
+    `).all();
+
+    const staleLeads = this.db.prepare(`
+      SELECT
+        c.id,
+        c.company_id,
+        comp.name AS company_name,
+        c.full_name,
+        c.account_manager,
+        c.booking_status,
+        c.contact_count,
+        c.last_contacted_at
+      FROM contacts c
+      JOIN companies comp ON comp.id = c.company_id
+      WHERE c.booking_status IN ('not_booked', 'in_progress', 'follow_up_later')
+        AND (c.last_contacted_at IS NULL OR c.last_contacted_at < datetime('now', '-30 days'))
+      ORDER BY (c.last_contacted_at IS NOT NULL) ASC, c.last_contacted_at ASC
+      LIMIT 25
+    `).all();
+
+    const byRep = this.db.prepare(`
+      SELECT
+        COALESCE(NULLIF(TRIM(account_manager), ''), 'Unassigned') AS account_manager,
+        COUNT(*) AS total_contacts,
+        COALESCE(SUM(contact_count), 0) AS total_touches,
+        SUM(CASE WHEN booking_status = 'booked' THEN 1 ELSE 0 END) AS booked
+      FROM contacts
+      GROUP BY COALESCE(NULLIF(TRIM(account_manager), ''), 'Unassigned')
+      ORDER BY total_contacts DESC
+    `).all().map((r) => ({
+      ...r,
+      booked_rate_pct: r.total_contacts > 0 ? Number(((r.booked / r.total_contacts) * 100).toFixed(1)) : 0
+    }));
+
+    const hygiene = this.db.prepare(`
+      SELECT
+        (SELECT COUNT(*) FROM contacts WHERE email_invalid = 1) AS invalid_emails,
+        (SELECT COUNT(*) FROM companies WHERE city_needs_review = 1) AS cities_needing_review,
+        (SELECT COUNT(*) FROM contact_notes WHERE note_type = 'caution' AND is_pinned = 1) AS pinned_cautions
+    `).get();
+
+    return {
+      call_activity: callActivity,
+      status_funnel: statusFunnel,
+      by_city: byCity,
+      by_source_sheet: bySourceSheet,
+      upcoming_followups: upcomingFollowups,
+      stale_leads: staleLeads,
+      by_rep: byRep,
+      data_hygiene: {
+        invalid_emails: hygiene.invalid_emails || 0,
+        cities_needing_review: hygiene.cities_needing_review || 0,
+        pinned_cautions: hygiene.pinned_cautions || 0
+      }
     };
   }
 

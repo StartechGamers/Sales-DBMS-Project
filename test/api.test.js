@@ -102,4 +102,22 @@ describe('HTTP API endpoints and search behavior', () => {
     });
     assert.equal(status, 403);
   });
+
+  it('returns reconciled Wave 1 analytics summary across all 8 views', async () => {
+    const res = await fetch(`${baseUrl}/api/analytics/summary`);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.ok(Array.isArray(body.call_activity));
+    assert.equal(body.status_funnel.length, 5);
+    const funnelTotal = body.status_funnel.reduce((sum, s) => sum + s.count, 0);
+    assert.equal(funnelTotal, 3);
+    assert.ok(body.by_city.length >= 1);
+    assert.equal(body.by_city[0].city, 'Bangalore');
+    assert.ok(Array.isArray(body.by_source_sheet));
+    assert.ok(Array.isArray(body.upcoming_followups));
+    assert.ok(Array.isArray(body.stale_leads));
+    assert.equal(body.stale_leads.length, 3);
+    assert.ok(body.by_rep.length >= 2);
+    assert.equal(body.data_hygiene.pinned_cautions, 1);
+  });
 });
