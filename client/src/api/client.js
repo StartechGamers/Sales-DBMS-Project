@@ -46,6 +46,18 @@ function toQueryString(params = {}) {
 
 export const apiClient = {
   getMe: ({ signal } = {}) => request('/api/me', { signal }),
+  resolveUsername: (username) =>
+    request('/api/auth/resolve-username', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username })
+    }),
+  setUsername: (username) =>
+    request('/api/me/username', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username })
+    }),
   getKpis: ({ signal } = {}) => request('/api/kpis', { signal }),
   getAnalyticsSummary: ({ signal } = {}) => request('/api/analytics/summary', { signal }),
   getLookups: ({ signal } = {}) => request('/api/lookups', { signal }),

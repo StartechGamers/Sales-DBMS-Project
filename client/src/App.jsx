@@ -7,6 +7,8 @@ import { apiClient, setAuthToken } from './api/client.js';
 import { isSupabaseConfigured, supabase } from './api/supabase.js';
 import { clampZoom } from './utils/format.js';
 import { LoginScreen } from './components/LoginScreen.jsx';
+import { SetPasswordScreen } from './components/SetPasswordScreen.jsx';
+import { UsernamePrompt } from './components/UsernamePrompt.jsx';
 import { OverviewTab } from './components/OverviewTab.jsx';
 import { DirectoryTab } from './components/DirectoryTab.jsx';
 import { ExcelSheetTab } from './components/ExcelSheetTab.jsx';
@@ -16,6 +18,23 @@ import { ContactModal } from './components/ContactModal.jsx';
 import { GuidedTour } from './components/GuidedTour.jsx';
 
 const AnalyticsTab = lazy(() => import('./components/AnalyticsTab.jsx'));
+
+function readInitialAuthCallback() {
+  if (typeof window === 'undefined') return { mode: null, error: '' };
+  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  const query = new URLSearchParams(window.location.search);
+  const type = hash.get('type') || query.get('type');
+  const errDesc = hash.get('error_description') || query.get('error_description') || '';
+  if (errDesc) {
+    return { mode: null, error: decodeURIComponent(errDesc.replace(/\+/g, ' ')) };
+  }
+  if (type === 'invite' || type === 'recovery') {
+    return { mode: type, error: '' };
+  }
+  return { mode: null, error: '' };
+}
+
+const INITIAL_AUTH_CALLBACK = readInitialAuthCallback();
 
 const THEMES = [
   { id: 'lagoon', label: 'Lagoon Light' },
@@ -34,7 +53,11 @@ const BASE_TABS = [
 export function App() {
   const [authReady, setAuthReady] = useState(!isSupabaseConfigured);
   const [session, setSession] = useState(null);
-  const [me, setMe] = useState({ mode: 'local', importEnabled: true, user: { display_name: 'Local Admin', role: 'admin' } });
+  const [passwordFlowMode, setPasswordFlowMode] = useState(INITIAL_AUTH_CALLBACK.mode);
+  const [authCallbackError, setAuthCallbackError] = useState(INITIAL_AUTH_CALLBACK.error);
+  const [usernamePromptSkipped, setUsernamePromptSkipped] = useState(false);
+  const [meLoaded, setMeLoaded] = useState(false);
+  const [me, setMe] = useState({ mode: 'local', importEnabled: true, user: { display_name: 'Local Admin', role: 'admin', username: null } });
 
   const [activeTab, setActiveTab] = useState('overview');
   const [activeSheet, setActiveSheet] = useState('');
@@ -91,9 +114,15 @@ export function App() {
       setAuthToken(s?.access_token || null);
       setAuthReady(true);
     });
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession);
       setAuthToken(nextSession?.access_token || null);
+      if (event === 'PASSWORD_RECOVERY') {
+        setPasswordFlowMode('recovery');
+      }
+      if (event === 'SIGNED_IN') {
+        setAuthCallbackError('');
+      }
     });
     return () => listener.subscription.unsubscribe();
   }, []);
@@ -114,6 +143,7 @@ export function App() {
     ]);
     if (profileInfo) {
       setMe(profileInfo);
+      setMeLoaded(true);
       if (profileInfo.mode === 'deployed' && profileInfo.user?.display_name) {
         setCurrentUser(profileInfo.user.display_name);
       }
@@ -190,10 +220,38 @@ export function App() {
   if (isSupabaseConfigured && !session) {
     return (
       <LoginScreen
+        initialError={authCallbackError}
         onSignedIn={(nextSession) => {
+          setAuthCallbackError('');
           setAuthToken(nextSession.access_token);
           setSession(nextSession);
         }}
+      />
+    );
+  }
+
+  if (isSupabaseConfigured && session && passwordFlowMode) {
+    return (
+      <SetPasswordScreen
+        email={session.user?.email || ''}
+        mode={passwordFlowMode}
+        onComplete={() => {
+          setPasswordFlowMode(null);
+          reloadWorkspace().catch(() => {});
+        }}
+      />
+    );
+  }
+
+  if (isSupabaseConfigured && session && isDeployed && meLoaded && !me.user?.username && !usernamePromptSkipped) {
+    return (
+      <UsernamePrompt
+        email={me.user?.email || session.user?.email || ''}
+        onSaved={(updatedUser) => {
+          setMe((prev) => ({ ...prev, user: updatedUser }));
+          showToast(`Username @${updatedUser.username} saved`);
+        }}
+        onSkip={() => setUsernamePromptSkipped(true)}
       />
     );
   }
@@ -294,6 +352,7 @@ export function App() {
                 <strong style={{ color: 'var(--text)', fontWeight: 500 }}>{me.user?.display_name}</strong>
               </span>
               <span className="muted">
+                {me.user?.username ? `@${me.user.username} · ` : ''}
                 {isAdmin ? 'Admin (Full access)' : 'Member (Read-only, can log calls)'}
               </span>
               <button

@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
+import { apiClient } from '../api/client.js';
 import { supabase } from '../api/supabase.js';
 
-export function LoginScreen({ onSignedIn }) {
-  const [email, setEmail] = useState('');
+export function LoginScreen({ onSignedIn, initialError = '' }) {
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState(initialError);
   const [busy, setBusy] = useState(false);
 
   async function handleSubmit(e) {
@@ -12,14 +13,21 @@ export function LoginScreen({ onSignedIn }) {
     setError('');
     setBusy(true);
     try {
+      const trimmed = identifier.trim();
+      let email = trimmed;
+      if (!trimmed.includes('@')) {
+        const resolved = await apiClient.resolveUsername(trimmed);
+        email = resolved.email;
+      }
+
       const { data, error: authError } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
+        email,
         password
       });
       if (authError) throw authError;
       if (data?.session) onSignedIn(data.session);
     } catch (err) {
-      setError(err.message || 'Sign in failed. Check your email and password.');
+      setError(err.message || 'Sign in failed. Check your email/username and password.');
     } finally {
       setBusy(false);
     }
@@ -63,15 +71,15 @@ export function LoginScreen({ onSignedIn }) {
           {error && <div className="form-error">{error}</div>}
 
           <label className="field-label">
-            Email
+            Email or username
             <input
-              type="email"
+              type="text"
               required
               autoFocus
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@company.in"
+              autoComplete="username"
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
+              placeholder="name@company.in or username"
             />
           </label>
 

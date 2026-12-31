@@ -107,6 +107,22 @@ export function createApp(salesDb, options = {}) {
     res.json({ ok: true, mode: deployedMode ? 'deployed' : 'local' });
   });
 
+  // Public username -> email resolver for username login (Supabase Auth uses email + password)
+  app.post('/api/auth/resolve-username', asyncHandler(async (req, res) => {
+    const raw = String(req.body?.username || '').trim().toLowerCase();
+    if (!raw || !/^[a-z0-9._-]{3,32}$/.test(raw)) {
+      throw new AppError(400, 'INVALID_USERNAME', 'Enter a valid username or email address', 'username');
+    }
+    if (typeof salesDb.getUserEmailByUsername !== 'function') {
+      throw new AppError(400, 'USERNAME_UNSUPPORTED', 'Username login is available in deployed mode only', 'username');
+    }
+    const email = await salesDb.getUserEmailByUsername(raw);
+    if (!email) {
+      throw new AppError(404, 'USERNAME_NOT_FOUND', 'No account found with that username', 'username');
+    }
+    res.json({ email });
+  }));
+
   // Auth middleware for deployed mode (Supabase JWT + user_profiles role)
   const requireAuth = asyncHandler(async (req, res, next) => {
     if (!deployedMode) {
@@ -134,6 +150,7 @@ export function createApp(salesDb, options = {}) {
     req.user = {
       id: data.user.id,
       email: data.user.email,
+      username: profile?.username || null,
       display_name: profile?.display_name || data.user.user_metadata?.display_name || data.user.email.split('@')[0],
       role: profile?.role === 'admin' ? 'admin' : 'member'
     };
@@ -162,6 +179,15 @@ export function createApp(salesDb, options = {}) {
       user: req.user
     });
   });
+
+  // Create or update signed-in user's own username
+  app.patch('/api/me/username', requireAuth, asyncHandler(async (req, res) => {
+    if (typeof salesDb.setUsername !== 'function') {
+      return res.json({ user: { ...req.user, username: String(req.body?.username || '').trim().toLowerCase() || null } });
+    }
+    const updated = await salesDb.setUsername(req.user.id, req.body?.username);
+    res.json({ user: { ...req.user, username: updated.username } });
+  }));
 
   // All data endpoints require authentication in deployed mode
   app.use('/api', requireAuth);

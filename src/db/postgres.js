@@ -130,10 +130,47 @@ export class SalesPostgresDatabase {
 
   async getUserProfile(userId) {
     const { rows } = await this.pool.query(
-      'SELECT id, email, display_name, role FROM user_profiles WHERE id = $1',
+      'SELECT id, email, display_name, username, role FROM user_profiles WHERE id = $1',
       [userId]
     );
     return rows[0] || null;
+  }
+
+  async getUserEmailByUsername(username) {
+    const clean = String(username || '').trim().toLowerCase();
+    if (!clean) return null;
+    const { rows } = await this.pool.query(
+      'SELECT email FROM user_profiles WHERE LOWER(username) = $1 LIMIT 1',
+      [clean]
+    );
+    return rows[0]?.email || null;
+  }
+
+  async setUsername(userId, rawUsername) {
+    const clean = String(rawUsername || '').trim().toLowerCase();
+    if (!/^[a-z0-9._-]{3,32}$/.test(clean)) {
+      throw new AppError(
+        400,
+        'INVALID_USERNAME',
+        'Username must be 3–32 characters using letters, numbers, dots, underscores, or hyphens',
+        'username'
+      );
+    }
+    const existing = await this.pool.query(
+      'SELECT id FROM user_profiles WHERE LOWER(username) = $1 AND id <> $2 LIMIT 1',
+      [clean, userId]
+    );
+    if (existing.rows[0]) {
+      throw new AppError(409, 'USERNAME_TAKEN', 'That username is already taken', 'username');
+    }
+    const { rows } = await this.pool.query(
+      'UPDATE user_profiles SET username = $1 WHERE id = $2 RETURNING id, email, display_name, username, role',
+      [clean, userId]
+    );
+    if (!rows[0]) {
+      throw new AppError(404, 'NOT_FOUND', 'User profile not found', 'user');
+    }
+    return rows[0];
   }
 
   async findOrCreateCompany(client, { name, address = null, city = null, cityNeedsReview = 0 }) {
